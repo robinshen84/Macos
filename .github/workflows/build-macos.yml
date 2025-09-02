@@ -1,0 +1,72 @@
+name: build-macos
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/build-macos.yml'
+  workflow_dispatch:
+    inputs:
+      icon_url:
+        description: 'Optional icon URL (.ico or .png). If empty, uses backend/app/icon.(png|ico) if present.'
+        required: false
+        default: ''
+
+jobs:
+  build:
+    runs-on: macos-13
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install brew deps
+        run: |
+          brew update
+          brew install imagemagick
+
+      - name: Prepare backend env
+        working-directory: backend
+        run: |
+          chmod +x setup-mac.sh build-mac.sh || true
+          ./setup-mac.sh
+
+      - name: Fetch icon (if provided)
+        if: ${{ inputs.icon_url != '' }}
+        working-directory: backend
+        run: |
+          curl -L "$ICON_URL" -o app/icon.ext
+        env:
+          ICON_URL: ${{ inputs.icon_url }}
+
+      - name: Build app (with optional icon)
+        working-directory: backend
+        run: |
+          if [[ -f app/icon.ext ]]; then ICON_PATH=app/icon.ext; \
+          elif [[ -f app/icon.png ]]; then ICON_PATH=app/icon.png; \
+          elif [[ -f app/icon.ico ]]; then ICON_PATH=app/icon.ico; \
+          else ICON_PATH=''; fi
+          if [[ -n "$ICON_PATH" ]]; then ./build-mac.sh "$ICON_PATH"; else ./build-mac.sh; fi
+
+      - name: Create DMG
+        working-directory: backend
+        run: |
+          hdiutil create -volname WatermarkApp -srcfolder dist/WatermarkApp.app -ov -format UDZO WatermarkApp.dmg
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WatermarkApp-mac
+          path: |
+            backend/dist/WatermarkApp.app
+            backend/WatermarkApp.dmg
+
+
